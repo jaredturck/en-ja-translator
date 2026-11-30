@@ -1,8 +1,11 @@
+from pathlib import Path
 import transformers, torch
+
+MODEL_DIR = Path(__file__).resolve().parent / 'qwen_model' / 'Qwen3-0.6B-en-ja'
 
 class EN2JAModel:
     def __init__(self):
-        self.checkpoint_path = './qwen_model/checkpoint-8800'
+        self.checkpoint_path = str(MODEL_DIR)
         self.pipe = transformers.pipeline(
             "text-generation",
             model=self.checkpoint_path,

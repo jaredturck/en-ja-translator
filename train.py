@@ -12,12 +12,11 @@ MODEL_ID = 'Qwen/Qwen3-0.6B'
 TRAIN_DATA = Path('/mnt/8TB_HDD/datasets/en-ja-translator/train.jsonl')
 OUTPUT_DIR = Path(__file__).resolve().parent / 'qwen_model' / 'Qwen3-0.6B-en-ja'
 
-
 def main():
     dataset = load_training_data(TRAIN_DATA)
     tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
     model = AutoModelForCausalLM.from_pretrained(
-        MODEL_ID, dtype=torch.float32, attn_implementation='sdpa'
+        MODEL_ID, dtype=torch.float32, attn_implementation='flash_attention_2'
     )
     use_cache = model.config.use_cache
     model.config.use_cache = False
@@ -35,11 +34,13 @@ def main():
         weight_decay=0.01,
         max_grad_norm=1.0,
         num_train_epochs=1,
-        per_device_train_batch_size=4,
-        gradient_accumulation_steps=32,
-        max_length=1024,
-        group_by_length=True,
-        pad_to_multiple_of=8,
+        per_device_train_batch_size=1,
+        gradient_accumulation_steps=1,
+        max_length=8192,
+        packing=True,
+        packing_strategy='bfd',
+        group_by_length=False,
+        pad_to_multiple_of=None,
         completion_only_loss=True,
         eos_token=tokenizer.eos_token,
         dataset_num_proc=max(1, min(8, cpus_per_rank - 2)),
@@ -48,7 +49,10 @@ def main():
         ddp_find_unused_parameters=False,
         logging_steps=25,
         report_to='none',
-        save_strategy='no',
+        save_strategy='steps',
+        save_steps=200,
+        save_total_limit=3,
+        save_only_model=False,
     )
     trainer = SFTTrainer(
         model=model,
@@ -61,7 +65,6 @@ def main():
     trainer.save_model()
     trainer.accelerator.wait_for_everyone()
     trainer.accelerator.end_training()
-
 
 if __name__ == '__main__':
     main()
