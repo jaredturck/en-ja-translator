@@ -1,58 +1,67 @@
-import csv, torch
-from datasets import Dataset
+import os
+from pathlib import Path
+
+import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
-from trl import SFTTrainer, SFTConfig
+from trl import SFTConfig, SFTTrainer
 
-model_name = 'Qwen/Qwen3-1.7B'
+from prepare_data import load_training_data
 
-tokenizer = AutoTokenizer.from_pretrained(model_name)
 
-data = []
-with open('/mnt/8TB_HDD/datasets/JSP/train.csv', 'r', encoding='utf-8') as file:
-    reader = csv.reader(file)
-    for row in reader:
-        data.append({
-            'prompt': [{'role': 'user', 'content': f'EN2JA: {row[1]}'}],
-            'completion': [{'role': 'assistant', 'content': f'JA: {row[2]}'}],
-        })
+MODEL_ID = 'Qwen/Qwen3-0.6B'
+TRAIN_DATA = Path('/mnt/8TB_HDD/datasets/en-ja-translator/train.jsonl')
+OUTPUT_DIR = Path(__file__).resolve().parent / 'qwen_model' / 'Qwen3-0.6B-en-ja'
 
-dataset = Dataset.from_list(data)
 
-model = AutoModelForCausalLM.from_pretrained(
-    model_name,
-    dtype=torch.bfloat16
-)
+def main():
+    dataset = load_training_data(TRAIN_DATA)
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_ID, dtype=torch.float32, attn_implementation='sdpa'
+    )
+    use_cache = model.config.use_cache
+    model.config.use_cache = False
 
-sft_config = SFTConfig(
-    output_dir='./qwen_model',
-    bf16=True,
-    per_device_train_batch_size=8,
-    gradient_accumulation_steps=4,
-    learning_rate=2e-4,
-    completion_only_loss=True,
-    num_train_epochs=1,
-    logging_steps=50,
-    dataloader_num_workers=8,
-    dataloader_persistent_workers=True,
-    dataloader_prefetch_factor=4,
-    dataset_num_proc=24,
-    max_length=128,
-    packing=True,
-    gradient_checkpointing=True,
-    save_strategy='steps',
-    save_steps=200,
-    save_total_limit=3,
-    assistant_only_loss=True,
-    eos_token=tokenizer.eos_token,
-)
+    world_size = int(os.environ.get('WORLD_SIZE', '1'))
+    cpus_per_rank = max(1, len(os.sched_getaffinity(0)) // world_size)
+    config = SFTConfig(
+        output_dir=str(OUTPUT_DIR),
+        bf16=True,
+        tf32=True,
+        optim='adamw_torch_fused',
+        learning_rate=2e-5,
+        lr_scheduler_type='cosine',
+        warmup_ratio=0.03,
+        weight_decay=0.01,
+        max_grad_norm=1.0,
+        num_train_epochs=1,
+        per_device_train_batch_size=4,
+        gradient_accumulation_steps=32,
+        max_length=1024,
+        group_by_length=True,
+        pad_to_multiple_of=8,
+        completion_only_loss=True,
+        eos_token=tokenizer.eos_token,
+        dataset_num_proc=max(1, min(8, cpus_per_rank - 2)),
+        dataloader_num_workers=min(2, cpus_per_rank - 1),
+        gradient_checkpointing=False,
+        ddp_find_unused_parameters=False,
+        logging_steps=25,
+        report_to='none',
+        save_strategy='no',
+    )
+    trainer = SFTTrainer(
+        model=model,
+        args=config,
+        train_dataset=dataset,
+        processing_class=tokenizer,
+    )
+    trainer.train()
+    model.config.use_cache = use_cache
+    trainer.save_model()
+    trainer.accelerator.wait_for_everyone()
+    trainer.accelerator.end_training()
 
-trainer = SFTTrainer(
-    model=model,
-    train_dataset=dataset,
-    args=sft_config,
-    processing_class=tokenizer
-)
 
-trainer.train(resume_from_checkpoint=True)
-
-# accelerate launch --multi_gpu --num_processes=2 --mixed_precision=bf16 train.py
+if __name__ == '__main__':
+    main()
