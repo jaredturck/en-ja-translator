@@ -12,7 +12,7 @@ def main():
     dataset = load_training_data(TRAIN_DATA)
     tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
     model = AutoModelForCausalLM.from_pretrained(
-        MODEL_ID, dtype=torch.bfloat16, attn_implementation='flash_attention_2'
+        MODEL_ID, dtype=torch.bfloat16, attn_implementation='sdpa'
     )
     use_cache = model.config.use_cache
     model.config.use_cache = False

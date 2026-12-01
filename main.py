@@ -11,6 +11,7 @@ class EN2JAModel:
             model=self.checkpoint_path,
             device=0,
             torch_dtype=torch.bfloat16,
+            model_kwargs={"attn_implementation": "sdpa"},
         )
     
     def translate(self, txt):
