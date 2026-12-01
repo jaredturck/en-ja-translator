@@ -27,4 +27,5 @@ class EN2JAModel:
 if __name__ == "__main__":
     model = EN2JAModel()
     while True:
-        model.translate(input('> '))
+        sentence = input('English> ')
+        model.translate(sentence)
