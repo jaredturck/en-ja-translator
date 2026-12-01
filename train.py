@@ -40,7 +40,7 @@ def main():
         num_train_epochs=1,
         per_device_train_batch_size=1,
         gradient_accumulation_steps=1,
-        max_length=8192,
+        max_length=4096,
         packing=True,
         packing_strategy='bfd',
         group_by_length=False,
