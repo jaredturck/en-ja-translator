@@ -1,5 +1,5 @@
-# Japanese to English Translator
-This project fine tunes Qwen3-1.7B as an English-to-Japanese translator using supervised fine-tuning. Training uses prompt-and-completion examples.
+# English-to-Japanese Translator
+This project fine-tunes `Qwen/Qwen3-0.6B` on English prompts and Japanese completions.
 ```
 > python is a high level programming language, used for tasks like AI and websites
 JA: pythonは 人工知能やウェブサイトなどの 高度なプログラミング言語です
