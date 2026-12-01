@@ -1,6 +1,5 @@
 import os, torch
 from pathlib import Path
-from d9d.optim.stochastic import StochasticAdamW
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from trl import SFTConfig, SFTTrainer
 from prepare_data import load_training_data
@@ -24,6 +23,7 @@ def main():
         output_dir=str(OUTPUT_DIR),
         bf16=True,
         tf32=True,
+        optim='adamw_torch_fused',
         use_liger_kernel=True,
         liger_kernel_config={
             'fused_linear_cross_entropy': True,
@@ -63,17 +63,6 @@ def main():
         args=config,
         train_dataset=dataset,
         processing_class=tokenizer,
-        optimizer_cls_and_kwargs=(
-            StochasticAdamW,
-            {
-                'lr': config.learning_rate,
-                'betas': (config.adam_beta1, config.adam_beta2),
-                'eps': config.adam_epsilon,
-                'state_dtype': torch.float32,
-                # Use identical rounding noise on both data-parallel replicas.
-                'generator': torch.Generator().manual_seed(config.seed),
-            },
-        ),
     )
     trainer.train()
     model.config.use_cache = use_cache
