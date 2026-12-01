@@ -1,8 +1,6 @@
 from pathlib import Path
-
 from datasets import Dataset
 from pyarrow import json as arrow_json
-
 
 def to_conversations(batch):
     return {
