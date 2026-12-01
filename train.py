@@ -1,12 +1,9 @@
-import os
+import os, torch
 from pathlib import Path
-
-import torch
+from d9d.optim.stochastic import StochasticAdamW
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from trl import SFTConfig, SFTTrainer
-
 from prepare_data import load_training_data
-
 
 MODEL_ID = 'Qwen/Qwen3-0.6B'
 TRAIN_DATA = Path('/mnt/8TB_HDD/datasets/en-ja-translator/train.jsonl')
@@ -16,7 +13,7 @@ def main():
     dataset = load_training_data(TRAIN_DATA)
     tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
     model = AutoModelForCausalLM.from_pretrained(
-        MODEL_ID, dtype=torch.float32, attn_implementation='flash_attention_2'
+        MODEL_ID, dtype=torch.bfloat16, attn_implementation='flash_attention_2'
     )
     use_cache = model.config.use_cache
     model.config.use_cache = False
@@ -27,7 +24,14 @@ def main():
         output_dir=str(OUTPUT_DIR),
         bf16=True,
         tf32=True,
-        optim='adamw_torch_fused',
+        use_liger_kernel=True,
+        liger_kernel_config={
+            'fused_linear_cross_entropy': True,
+            'cross_entropy': False,
+            'rms_norm': False,
+            'rope': False,
+            'swiglu': False,
+        },
         learning_rate=2e-5,
         lr_scheduler_type='cosine',
         warmup_ratio=0.03,
@@ -59,6 +63,17 @@ def main():
         args=config,
         train_dataset=dataset,
         processing_class=tokenizer,
+        optimizer_cls_and_kwargs=(
+            StochasticAdamW,
+            {
+                'lr': config.learning_rate,
+                'betas': (config.adam_beta1, config.adam_beta2),
+                'eps': config.adam_epsilon,
+                'state_dtype': torch.float32,
+                # Use identical rounding noise on both data-parallel replicas.
+                'generator': torch.Generator().manual_seed(config.seed),
+            },
+        ),
     )
     trainer.train()
     model.config.use_cache = use_cache
